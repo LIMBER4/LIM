@@ -1,3 +1,8 @@
+import { Clipboard } from '@capacitor/clipboard';
+import { Capacitor } from '@capacitor/core';
+import { Directory, Encoding, Filesystem } from '@capacitor/filesystem';
+import { Share } from '@capacitor/share';
+import { StatusBar, Style } from '@capacitor/status-bar';
 import { sanitizeFilenameSegment } from '../core/xmpWriter';
 
 export type ExportFileKind = 'xmp' | 'cube' | 'json';
@@ -6,30 +11,125 @@ export interface ExportFileResult {
   mode: 'native' | 'web';
   filename: string;
   savedPath: string;
+  cacheUri?: string;
   shared: boolean;
   cancelled: boolean;
 }
 
-export interface NativePlatformAdapter {
-  isNativePlatform(): boolean;
-  exportFile(filename: string, content: string, kind: ExportFileKind): Promise<ExportFileResult>;
-  copyText(text: string): Promise<boolean>;
-  readText(): Promise<string | null>;
-}
-
-let registeredAdapter: NativePlatformAdapter | null = null;
-
-export function registerNativePlatformAdapter(adapter: NativePlatformAdapter | null): void {
-  registeredAdapter = adapter;
-}
+const PERSISTENT_FOLDER = 'PresetBridge';
+const CACHE_SHARE_FOLDER = 'share';
 
 export function isNativeApp(): boolean {
-  return registeredAdapter?.isNativePlatform() ?? false;
+  try {
+    return Capacitor.isNativePlatform();
+  } catch {
+    return false;
+  }
 }
 
-function buildSafeFilename(rawName: string, kind: ExportFileKind): string {
-  const base = sanitizeFilenameSegment(rawName, kind === 'json' ? 'preset_bridge_backup' : 'preset');
-  return `${base}.${kind}`;
+function buildSafeBase(rawName: string, kind: ExportFileKind): string {
+  return sanitizeFilenameSegment(rawName, kind === 'json' ? 'preset_bridge_backup' : 'preset');
+}
+
+function formatTimeSuffix(): string {
+  const d = new Date();
+  const hh = String(d.getHours()).padStart(2, '0');
+  const mm = String(d.getMinutes()).padStart(2, '0');
+  const ss = String(d.getSeconds()).padStart(2, '0');
+  return `${hh}${mm}${ss}`;
+}
+
+export async function initNativeStatusBar(): Promise<void> {
+  if (!isNativeApp()) return;
+
+  try {
+    await StatusBar.setStyle({ style: Style.Dark });
+  } catch {
+    // Ignore on unsupported devices
+  }
+  try {
+    await StatusBar.setBackgroundColor({ color: '#121212' });
+  } catch {
+    // Not supported on Android 15+ edge-to-edge
+  }
+  try {
+    await StatusBar.setOverlaysWebView({ overlay: false });
+  } catch {
+    // Not supported on Android 15+ edge-to-edge
+  }
+}
+
+export async function shareCachedFile(
+  cacheUri: string,
+  filename: string
+): Promise<{ shared: boolean; cancelled: boolean }> {
+  try {
+    await Share.share({
+      title: filename,
+      dialogTitle: `Compartir ${filename}`,
+      files: [cacheUri],
+    });
+    return { shared: true, cancelled: false };
+  } catch (err) {
+    const msg = err instanceof Error ? err.message.toLowerCase() : String(err).toLowerCase();
+    if (msg.includes('cancel') || msg.includes('dismiss') || msg.includes('abort')) {
+      return { shared: false, cancelled: true };
+    }
+    return { shared: false, cancelled: true };
+  }
+}
+
+async function writePersistentAndroidFile(
+  baseName: string,
+  kind: ExportFileKind,
+  content: string
+): Promise<{ filename: string; savedPath: string }> {
+  const initialName = `${baseName}.${kind}`;
+  const initialPath = `${PERSISTENT_FOLDER}/${initialName}`;
+
+  try {
+    await Filesystem.writeFile({
+      path: initialPath,
+      data: content,
+      directory: Directory.Documents,
+      encoding: Encoding.UTF8,
+      recursive: true,
+    });
+    return {
+      filename: initialName,
+      savedPath: `Documentos/${initialPath}`,
+    };
+  } catch {
+    // Mitigación Scoped Storage Android 11–16: reintento con sufijo único si existía colisión de ownership
+    const uniqueName = `${baseName}_${formatTimeSuffix()}.${kind}`;
+    const uniquePath = `${PERSISTENT_FOLDER}/${uniqueName}`;
+    try {
+      await Filesystem.writeFile({
+        path: uniquePath,
+        data: content,
+        directory: Directory.Documents,
+        encoding: Encoding.UTF8,
+        recursive: true,
+      });
+      return {
+        filename: uniqueName,
+        savedPath: `Documentos/${uniquePath}`,
+      };
+    } catch {
+      // Último respaldo seguro en almacenamiento interno privado de la app
+      await Filesystem.writeFile({
+        path: uniquePath,
+        data: content,
+        directory: Directory.Data,
+        encoding: Encoding.UTF8,
+        recursive: true,
+      });
+      return {
+        filename: uniqueName,
+        savedPath: `AppData/${uniquePath}`,
+      };
+    }
+  }
 }
 
 export async function exportTextFile(
@@ -37,13 +137,46 @@ export async function exportTextFile(
   content: string,
   kind: ExportFileKind
 ): Promise<ExportFileResult> {
-  const safeFilename = buildSafeFilename(rawFilename, kind);
+  const baseName = buildSafeBase(rawFilename, kind);
+  const safeFilename = `${baseName}.${kind}`;
 
-  if (registeredAdapter?.isNativePlatform()) {
-    return registeredAdapter.exportFile(safeFilename, content, kind);
+  if (isNativeApp()) {
+    // 1. Copia persistente UTF-8 en Directory.Documents/PresetBridge/
+    const persisted = await writePersistentAndroidFile(baseName, kind, content);
+
+    // 2. Copia temporal UTF-8 en Directory.Cache/share/ para compartir vía FileProvider sin romper extensión
+    const cachePath = `${CACHE_SHARE_FOLDER}/${persisted.filename}`;
+    const cached = await Filesystem.writeFile({
+      path: cachePath,
+      data: content,
+      directory: Directory.Cache,
+      encoding: Encoding.UTF8,
+      recursive: true,
+    });
+
+    let cacheUri = cached.uri;
+    if (!cacheUri) {
+      const uriRes = await Filesystem.getUri({
+        directory: Directory.Cache,
+        path: cachePath,
+      });
+      cacheUri = uriRes.uri;
+    }
+
+    // 3. Envío directo vía @capacitor/share usando únicamente la URI del archivo (sin `text`)
+    const shareOutcome = await shareCachedFile(cacheUri, persisted.filename);
+
+    return {
+      mode: 'native',
+      filename: persisted.filename,
+      savedPath: persisted.savedPath,
+      cacheUri,
+      shared: shareOutcome.shared,
+      cancelled: shareOutcome.cancelled,
+    };
   }
 
-  // En navegador web: application/octet-stream para .xmp y .cube evita que Chrome/Android agreguen .xml o .txt
+  // Fallback Web: application/octet-stream para .xmp y .cube evita extensiones dobles (.xmp.xml / .cube.txt)
   const mimeType =
     kind === 'json' ? 'application/json;charset=utf-8' : 'application/octet-stream';
   const blob = new Blob([content], { type: mimeType });
@@ -99,8 +232,13 @@ function legacyCopyText(text: string): boolean {
 }
 
 export async function copyTextToClipboard(text: string): Promise<boolean> {
-  if (registeredAdapter?.isNativePlatform()) {
-    return registeredAdapter.copyText(text);
+  if (isNativeApp()) {
+    try {
+      await Clipboard.write({ string: text });
+      return true;
+    } catch {
+      return false;
+    }
   }
 
   if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText && window.isSecureContext) {
@@ -116,8 +254,13 @@ export async function copyTextToClipboard(text: string): Promise<boolean> {
 }
 
 export async function readTextFromClipboard(): Promise<string | null> {
-  if (registeredAdapter?.isNativePlatform()) {
-    return registeredAdapter.readText();
+  if (isNativeApp()) {
+    try {
+      const { value } = await Clipboard.read();
+      return typeof value === 'string' && value.length > 0 ? value : null;
+    } catch {
+      return null;
+    }
   }
 
   if (typeof navigator !== 'undefined' && navigator.clipboard?.readText) {

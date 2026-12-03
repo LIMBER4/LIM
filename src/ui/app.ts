@@ -14,9 +14,11 @@ import {
 import { type StyleRecipe, cloneRecipe } from '../core/schema';
 import { buildXmpFilename, generateXmp } from '../core/xmpWriter';
 import {
+  type ExportFileResult,
   copyTextToClipboard,
   exportTextFile,
   readTextFromClipboard,
+  shareCachedFile,
 } from '../platform/nativeBridge';
 import {
   type VaultEntry,
@@ -743,12 +745,28 @@ export function mountApp(root: HTMLElement): void {
     switchTab('convert');
   }
 
+  function notifyExportSuccess(res: ExportFileResult, suffix = ''): void {
+    if (res.mode === 'native') {
+      const shareAction = res.cacheUri
+        ? {
+            label: 'Compartir',
+            onClick: () => {
+              void shareCachedFile(res.cacheUri!, res.filename);
+            },
+          }
+        : undefined;
+      toast.show(`Guardado en ${res.savedPath}`, 'ok', 5500, shareAction);
+    } else {
+      toast.show(`Exportado ${res.filename}${suffix}`, 'ok');
+    }
+  }
+
   async function triggerExportXmp(recipe: StyleRecipe): Promise<void> {
     try {
       const xmp = generateXmp(recipe);
       const filename = buildXmpFilename(recipe.name);
       const res = await exportTextFile(filename, xmp, 'xmp');
-      toast.show(`Exportado ${res.filename}`, 'ok');
+      notifyExportSuccess(res);
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Error al compilar .XMP';
       toast.show(msg, 'danger', 3400);
@@ -760,7 +778,7 @@ export function mountApp(root: HTMLElement): void {
       const cube = generateCube(recipe);
       const filename = buildCubeFilename(recipe.name);
       const res = await exportTextFile(filename, cube, 'cube');
-      toast.show(`Exportado ${res.filename} (33x33x33)`, 'ok');
+      notifyExportSuccess(res, ' (33x33x33)');
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Error al compilar .CUBE';
       toast.show(msg, 'danger', 3400);
@@ -1145,7 +1163,7 @@ export function mountApp(root: HTMLElement): void {
     const backup = await exportVaultBackup();
     const today = new Date().toISOString().slice(0, 10).replace(/-/g, '');
     const res = await exportTextFile(`PresetBridge_Backup_${today}`, backup, 'json');
-    toast.show(`Respaldo guardado: ${res.filename}`, 'ok');
+    notifyExportSuccess(res);
   });
 
   btnVaultRestore.addEventListener('click', () => {

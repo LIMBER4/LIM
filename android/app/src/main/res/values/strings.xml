@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Preset Bridge</string>
+    <string name="title_activity_main">Preset Bridge</string>
+    <string name="package_name">com.limav.presetbridge</string>
+    <string name="custom_url_scheme">com.limav.presetbridge</string>
+</resources>

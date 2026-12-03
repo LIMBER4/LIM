@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <rect width="512" height="512" rx="112" fill="#121212"/>
+  <rect x="44" y="44" width="424" height="424" rx="84" fill="none" stroke="#2E2E2E" stroke-width="10"/>
+  <!-- Minimalist geometric bridge monogram: top & bottom calibrated rails + opposing bridge chevrons -->
+  <g fill="none" stroke="#F0F0F0" stroke-width="26" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M144 196 H344"/>
+    <path d="M294 148 L348 196 L294 244"/>
+    <path d="M368 316 H168"/>
+    <path d="M218 268 L164 316 L218 364"/>
+  </g>
+</svg>
