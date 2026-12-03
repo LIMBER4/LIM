@@ -1,6 +1,7 @@
-export * from './core/schema';
-export * from './core/parser';
-export * from './core/preflight';
-export * from './core/xmpWriter';
-export * from './core/cubeWriter';
-export * from './core/promptBuilder';
+import './styles/app.css';
+import { mountApp } from './ui/app';
+
+const root = document.getElementById('app');
+if (root) {
+  mountApp(root);
+}
