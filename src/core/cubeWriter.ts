@@ -23,7 +23,6 @@ const HSL_CENTERS: ReadonlyArray<readonly [HslChannelName, number]> = [
   ['magenta', 320],
 ];
 
-const CUBE_TRIPLET_RE = /^(?:0\.\d{6}|1\.000000) (?:0\.\d{6}|1\.000000) (?:0\.\d{6}|1\.000000)$/;
 const TITLE_CLEAN_RE = /[\r\n\t"]+/g;
 
 // Precomputed 8 x 360 cosine basis weights + 360-degree skin protection LUT (computed once)
@@ -589,6 +588,39 @@ export function buildCubeFilename(presetName: string): string {
   return `${sanitizeFilenameSegment(presetName, 'preset')}.cube`;
 }
 
+function isValidCubeFloatToken(line: string, start: number): boolean {
+  // Exact 8-char token: "1.000000" or "0.dddddd"
+  const c0 = line.charCodeAt(start);
+  if (line.charCodeAt(start + 1) !== 46) return false; // '.'
+  if (c0 === 49) {
+    // '1' -> must be "1.000000"
+    for (let k = 2; k < 8; k++) {
+      if (line.charCodeAt(start + k) !== 48) return false;
+    }
+    return true;
+  }
+  if (c0 === 48) {
+    // '0' -> 6 ASCII digits
+    for (let k = 2; k < 8; k++) {
+      const d = line.charCodeAt(start + k);
+      if (d < 48 || d > 57) return false;
+    }
+    return true;
+  }
+  return false;
+}
+
+function isValidCubeTripletLine(line: string): boolean {
+  return (
+    line.length === 26 &&
+    line.charCodeAt(8) === 32 &&
+    line.charCodeAt(17) === 32 &&
+    isValidCubeFloatToken(line, 0) &&
+    isValidCubeFloatToken(line, 9) &&
+    isValidCubeFloatToken(line, 18)
+  );
+}
+
 export function validateCubeText(
   cubeText: string,
   expectedSize = LUT_3D_SIZE
@@ -601,8 +633,13 @@ export function validateCubeText(
   let pointCount = 0;
 
   for (let i = 0; i < lines.length; i++) {
-    const line = lines[i]!.trim();
-    if (!line || line.startsWith('#')) continue;
+    const raw = lines[i]!;
+    if (isValidCubeTripletLine(raw)) {
+      pointCount++;
+      continue;
+    }
+    const line = raw.trim();
+    if (!line || line.charCodeAt(0) === 35) continue; // '#'
 
     if (line.startsWith('TITLE ')) {
       hasTitle = true;
@@ -625,7 +662,7 @@ export function validateCubeText(
       continue;
     }
 
-    if (!CUBE_TRIPLET_RE.test(line)) {
+    if (!isValidCubeTripletLine(line)) {
       throw new Error(`Tripleta RGB inválida en línea ${i + 1}: "${line}".`);
     }
     pointCount++;
@@ -651,9 +688,26 @@ function fmtCubeChannel(val: number): string {
   if (!Number.isFinite(val)) {
     throw new Error(`Valor no finito en LUT 3D: ${val}`);
   }
-  const clamped = clamp01(val);
-  const clean = clamped < 5e-7 ? 0 : clamped;
-  return clean.toFixed(6);
+  if (val <= 5e-7) return '0.000000';
+  if (val >= 0.9999995) return '1.000000';
+  const scaled = Math.round(val * 1_000_000);
+  if (scaled <= 0) return '0.000000';
+  if (scaled >= 1_000_000) return '1.000000';
+  const s = String(scaled);
+  switch (s.length) {
+    case 6:
+      return `0.${s}`;
+    case 5:
+      return `0.0${s}`;
+    case 4:
+      return `0.00${s}`;
+    case 3:
+      return `0.000${s}`;
+    case 2:
+      return `0.0000${s}`;
+    default:
+      return `0.00000${s}`;
+  }
 }
 
 export function generateCube(recipe: StyleRecipe, size = LUT_3D_SIZE): string {
