@@ -16,12 +16,17 @@ describe('Fase 1 — Integración completa del núcleo compilador offline', () =
     const { recipe, warnings } = parseGeminiJson(prompt);
 
     expect(warnings).toHaveLength(0);
-    expect(recipe.manual_extras?.length).toBeGreaterThanOrEqual(2);
+    expect(recipe.extras?.vignette?.amount).toBe(-12);
+    expect(recipe.extras?.lens_blur?.amount).toBe(25);
+    expect(recipe.extras?.detail?.sharpness).toBe(35);
+    expect(recipe.manual_extras?.length).toBeGreaterThanOrEqual(1);
     expect(analyzeRecipe(recipe).status).toBe('ok');
 
     const xmp = generateXmp(recipe);
     validateXmpXml(xmp);
     expect(xmp).toContain('crs:MaskInverted="true"');
+    expect(xmp).toContain('crs:PostCropVignetteAmount="-12"');
+    expect(xmp).toContain('<crs:LensBlur>');
 
     const cube = generateCube(recipe);
     const check = validateCubeText(cube);

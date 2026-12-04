@@ -478,6 +478,18 @@ textarea {
   border-color: var(--state-warn-border);
 }
 
+.pill-ok {
+  color: var(--state-ok);
+  background-color: var(--state-ok-bg);
+  border-color: var(--state-ok-border);
+}
+
+.compiled-extras {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
 /* Preflight traffic light */
 .preflight-box {
   border-radius: var(--radius-md);

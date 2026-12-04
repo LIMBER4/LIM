@@ -285,7 +285,7 @@ export function buildGeminiMasterPrompt(options: MasterPromptOptions = {}): stri
       '- Evitar sobreexponer fondos o quemar altas luces: no combinar `basic.exposure > +0.60` con `shadows < -45` ni `blacks < -45`; mantener `tone_curve_rgb` estrictamente monótona (2..8 puntos `[x,y]` en `0..255`).',
       '- Balance de blancos relativo: deja `temp_delta: 0` y `tint_delta: 0` si no se requiere viraje global.',
       '- Máscaras IA (`masks_hint`): `subject_exposure >= 0` para no oscurecer al sujeto; separación sutil en `background_*` (EV en `-2.0..2.0`, texture/clarity en `-100..100`).',
-      '- Incluye `manual_extras` con 2–4 ajustes manuales opcionales para Lightroom/CapCut (viñeta, desenfoque de lente, filtros radiales, etc.).',
+      '- Incluye `extras` (`vignette`, `lens_blur`, `detail`) para ajustes que se compilan automáticamente dentro del `.xmp` de Lightroom Mobile, y reserva `manual_extras` solo para pasos dependientes de posición (ej. filtro radial en ojos o recorte).',
     ].join('\n')
   );
 
@@ -340,9 +340,13 @@ export function buildGeminiMasterPrompt(options: MasterPromptOptions = {}): stri
     "background_texture": -5,
     "background_clarity": -10
   },
+  "extras": {
+    "vignette": { "amount": -12, "midpoint": 45, "feather": 70, "roundness": 0, "style": 1, "highlights": 0 },
+    "lens_blur": { "enabled": true, "amount": 25, "bokeh_shape": 0, "boost": 50 },
+    "detail": { "sharpness": 35, "sharpen_radius": 1.2, "sharpen_detail": 25, "sharpen_masking": 50, "noise_luminance": 15, "noise_color": 20 }
+  },
   "manual_extras": [
-    "Viñeta posterior al recorte: -12",
-    "Desenfoque de lente: Cantidad 25"
+    "Filtro radial suave sobre ojos: Exposición +0.15 EV, Claridad +8"
   ]
 }
 \`\`\``

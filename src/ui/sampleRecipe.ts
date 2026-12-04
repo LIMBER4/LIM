@@ -56,9 +56,12 @@ export const SAMPLE_GEMINI_JSON = `{
     "background_texture": -5,
     "background_clarity": -10
   },
+  "extras": {
+    "vignette": { "amount": -14, "midpoint": 45, "feather": 70, "roundness": 0, "style": 1, "highlights": 0 },
+    "lens_blur": { "enabled": true, "amount": 28, "bokeh_shape": 0, "boost": 50 },
+    "detail": { "sharpness": 40, "sharpen_radius": 1.2, "sharpen_detail": 25, "sharpen_masking": 50, "noise_luminance": 15, "noise_color": 20 }
+  },
   "manual_extras": [
-    "Viñeta posterior al recorte: -14 (Punto medio 45, Desvanecer 70)",
-    "Desenfoque de lente (Lens Blur): Cantidad 28, Bokeh circular",
     "Filtro radial suave sobre ojos: Exposición +0.15 EV, Claridad +8"
   ]
 }`;

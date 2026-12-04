@@ -268,10 +268,16 @@ async function run() {
     assert.equal(initialStatus, 'danger', 'Semáforo debe marcar danger ante piel + exposición/sombras + sujeto oscuro');
     assert.equal(await page.isVisible('#btn-protect-skin'), true, 'Botón Suavizar / Proteger Piel debe ser visible');
 
-    // Validar Checklist de manual_extras
+    // Validar que Viñeta y Desenfoque de lente fueron extraídos automáticamente a "Extras en .XMP"
+    assert.equal(await page.isVisible('#compiled-extras-block'), true, 'Bloque Extras en .XMP debe ser visible');
+    const compiledExtrasText = (await page.textContent('#compiled-extras-list')) ?? '';
+    assert.ok(compiledExtrasText.includes('Viñeta -14'), `Debe mostrar Viñeta -14, recibido: ${compiledExtrasText}`);
+    assert.ok(compiledExtrasText.includes('Desenfoque de lente IA 28'), `Debe mostrar Lens Blur 28, recibido: ${compiledExtrasText}`);
+
+    // Solo el filtro radial dependiente de posición queda en el checklist manual (0/1)
     const extrasVisible = await page.isVisible('#manual-extras-panel');
-    assert.equal(extrasVisible, true, 'Checklist de manual_extras debe renderizarse');
-    assert.equal(await page.textContent('#manual-extras-count'), '0/3');
+    assert.equal(extrasVisible, true, 'Checklist de pendientes manuales debe renderizarse');
+    assert.equal(await page.textContent('#manual-extras-count'), '0/1');
 
     // Pulsar Suavizar / Proteger Piel
     await page.click('#btn-protect-skin');
@@ -288,9 +294,9 @@ async function run() {
     const evText120 = (await page.textContent('#masks-ev-readout'))?.trim();
     assert.ok(evText120?.includes('Fondo -0.36 EV'), `EV de fondo esperado -0.36 EV al 120%, recibido: ${evText120}`);
 
-    // Marcar 1 extra manual en el checklist
+    // Marcar el pendiente manual en el checklist
     await page.locator('#manual-extras-list input[type="checkbox"]').first().check();
-    assert.equal(await page.textContent('#manual-extras-count'), '1/3');
+    assert.equal(await page.textContent('#manual-extras-count'), '1/1');
 
     await assertZeroOverflowAndTargets(page, 'Convertir activo');
     // Encuadrar la tarjeta principal de receta (nombre, Semáforo, Intensidad, Máscaras IA y Exportar)
@@ -320,6 +326,8 @@ async function run() {
       const fondo = descs.find((d) => d.getAttributeNS(CRS, 'CorrectionName') === 'FONDO_AI');
       const sujetoInv = sujeto?.getElementsByTagNameNS(RDF, 'li')[0]?.getAttributeNS(CRS, 'MaskInverted');
       const fondoInv = fondo?.getElementsByTagNameNS(RDF, 'li')[0]?.getAttributeNS(CRS, 'MaskInverted');
+      const lensBlurNode = doc.getElementsByTagNameNS(CRS, 'LensBlur')[0];
+      const lbDesc = lensBlurNode?.getElementsByTagNameNS(RDF, 'Description')[0];
       return {
         parserErrors: doc.getElementsByTagName('parsererror').length,
         supportsAmount: desc?.getAttributeNS(CRS, 'SupportsAmount'),
@@ -330,6 +338,10 @@ async function run() {
         hasFondo: Boolean(fondo),
         sujetoInv,
         fondoInv,
+        vignetteAmount: desc?.getAttributeNS(CRS, 'PostCropVignetteAmount'),
+        vignetteMidpoint: desc?.getAttributeNS(CRS, 'PostCropVignetteMidpoint'),
+        lensBlurActive: lbDesc?.getAttributeNS(CRS, 'Active'),
+        lensBlurAmount: lbDesc?.getAttributeNS(CRS, 'BlurAmount'),
       };
     }, xmpContent);
 
@@ -342,6 +354,10 @@ async function run() {
     assert.equal(xmpXmlCheck.hasFondo, true, 'Falta FONDO_AI');
     assert.equal(xmpXmlCheck.sujetoInv, 'false', 'SUJETO_AI debe tener MaskInverted="false"');
     assert.equal(xmpXmlCheck.fondoInv, 'true', 'FONDO_AI debe tener MaskInverted="true" en minúsculas');
+    assert.equal(xmpXmlCheck.vignetteAmount, '-17', 'Viñeta -14 al 120% debe compilarse como -17 en .xmp');
+    assert.equal(xmpXmlCheck.vignetteMidpoint, '45', 'Punto medio de viñeta debe compilarse como 45 en .xmp');
+    assert.equal(xmpXmlCheck.lensBlurActive, 'true', 'LensBlur debe compilarse activo en .xmp');
+    assert.equal(xmpXmlCheck.lensBlurAmount, '34', 'LensBlur 28 al 120% debe compilarse como 34 en .xmp');
 
     // Descargar y validar .CUBE (35,937 líneas)
     const [cubeDownload] = await Promise.all([

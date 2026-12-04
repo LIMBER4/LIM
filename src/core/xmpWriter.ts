@@ -82,6 +82,11 @@ function fmtSignedInt(val: number): string {
   return String(n);
 }
 
+function fmtSignedRadius(val: number): string {
+  const clean = Math.max(0.5, Math.min(3.0, Math.round(val * 10) / 10));
+  return `+${clean.toFixed(1)}`;
+}
+
 function fmtLocalFloat(val: number): string {
   const rounded = Math.round(val * 10000) / 10000;
   if (Math.abs(rounded) < 1e-9) {
@@ -315,6 +320,45 @@ export function generateXmp(recipe: StyleRecipe, options?: GenerateXmpOptions): 
   attrs.push(['crs:GrainSize', String(Math.round(recipe.grain.size))]);
   attrs.push(['crs:GrainFrequency', String(Math.round(recipe.grain.roughness))]);
 
+  // Extras nativos ACR (Viñeta, Detalle, Calibración)
+  const extras = recipe.extras;
+  if (extras?.vignette && extras.vignette.amount !== 0) {
+    const v = extras.vignette;
+    attrs.push(['crs:PostCropVignetteAmount', fmtSignedInt(v.amount)]);
+    attrs.push(['crs:PostCropVignetteMidpoint', String(Math.round(v.midpoint))]);
+    attrs.push(['crs:PostCropVignetteFeather', String(Math.round(v.feather))]);
+    attrs.push(['crs:PostCropVignetteRoundness', fmtSignedInt(v.roundness)]);
+    attrs.push(['crs:PostCropVignetteStyle', String(v.style)]);
+    attrs.push(['crs:PostCropVignetteHighlightContrast', String(Math.round(v.highlights))]);
+  }
+
+  if (extras?.detail) {
+    const d = extras.detail;
+    if (d.sharpness > 0) {
+      attrs.push(['crs:Sharpness', String(Math.round(d.sharpness))]);
+      attrs.push(['crs:SharpenRadius', fmtSignedRadius(d.sharpen_radius)]);
+      attrs.push(['crs:SharpenDetail', String(Math.round(d.sharpen_detail))]);
+      attrs.push(['crs:SharpenEdgeMasking', String(Math.round(d.sharpen_masking))]);
+    }
+    if (d.noise_luminance > 0) {
+      attrs.push(['crs:LuminanceSmoothing', String(Math.round(d.noise_luminance))]);
+    }
+    if (d.noise_color > 0) {
+      attrs.push(['crs:ColorNoiseReduction', String(Math.round(d.noise_color))]);
+    }
+  }
+
+  if (extras?.calibration && Object.values(extras.calibration).some((v) => v !== 0)) {
+    const c = extras.calibration;
+    attrs.push(['crs:ShadowTint', fmtSignedInt(c.shadow_tint)]);
+    attrs.push(['crs:RedHue', fmtSignedInt(c.red_hue)]);
+    attrs.push(['crs:RedSaturation', fmtSignedInt(c.red_sat)]);
+    attrs.push(['crs:GreenHue', fmtSignedInt(c.green_hue)]);
+    attrs.push(['crs:GreenSaturation', fmtSignedInt(c.green_sat)]);
+    attrs.push(['crs:BlueHue', fmtSignedInt(c.blue_hue)]);
+    attrs.push(['crs:BlueSaturation', fmtSignedInt(c.blue_sat)]);
+  }
+
   const attrLines = attrs.map(([k, v]) => `   ${k}="${escapeXml(v)}"`).join('\n');
 
   const curveLines = recipe.tone_curve_rgb
@@ -322,6 +366,27 @@ export function generateXmp(recipe: StyleRecipe, options?: GenerateXmpOptions): 
     .join('\n');
 
   const maskBlock = recipe.masks_hint.enabled ? `\n${cloneAndPatchMaskGroup(recipe)}` : '';
+
+  const lensBlurBlock =
+    extras?.lens_blur && extras.lens_blur.enabled && extras.lens_blur.amount > 0
+      ? `\n   <crs:LensBlur>
+    <rdf:Description
+     crs:Version="1"
+     crs:Active="true"
+     crs:BlurAmount="${Math.round(extras.lens_blur.amount)}"
+     crs:FocalRange="0 0 100 100"
+     crs:FocalRangeSource="1"
+     crs:BokehShape="${Math.round(extras.lens_blur.bokeh_shape)}"
+     crs:BokehShapeDetail="0"
+     crs:HighlightsThreshold="50"
+     crs:HighlightsBoost="${Math.round(extras.lens_blur.boost)}"
+     crs:CatEyeAmount="0"
+     crs:CatEyeScale="100"
+     crs:BokehAspect="0"
+     crs:BokehRotation="0"
+     crs:SphericalAberration="0"/>
+   </crs:LensBlur>`
+      : '';
 
   const xmp = `<x:xmpmeta xmlns:x="${X_NS}" x:xmptk="Adobe XMP Core 7.0-c000 1.000000, 0000/00/00-00:00:00        ">
  <rdf:RDF xmlns:rdf="${RDF_NS}">
@@ -342,7 +407,7 @@ ${attrLines}>
     <rdf:Seq>
 ${curveLines}
     </rdf:Seq>
-   </crs:ToneCurvePV2012>${maskBlock}
+   </crs:ToneCurvePV2012>${maskBlock}${lensBlurBlock}
   </rdf:Description>
  </rdf:RDF>
 </x:xmpmeta>

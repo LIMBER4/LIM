@@ -382,5 +382,31 @@ export function scaleRecipeIntensity(recipe: StyleRecipe, rawIntensity: number):
     100
   );
 
+  // Extras compilables a .XMP (escala cantidad manteniendo parámetros de forma)
+  if (next.extras) {
+    if (next.extras.vignette) {
+      next.extras.vignette.amount = clampInt(next.extras.vignette.amount * factor, -100, 100);
+    }
+    if (next.extras.lens_blur) {
+      const scaledAmount = clampInt(next.extras.lens_blur.amount * factor, 0, 100);
+      next.extras.lens_blur.amount = scaledAmount;
+      next.extras.lens_blur.enabled = next.extras.lens_blur.enabled && scaledAmount > 0;
+    }
+    if (next.extras.detail) {
+      next.extras.detail.sharpness = clampInt(next.extras.detail.sharpness * factor, 0, 150);
+      next.extras.detail.noise_luminance = clampInt(next.extras.detail.noise_luminance * factor, 0, 100);
+      next.extras.detail.noise_color = clampInt(next.extras.detail.noise_color * factor, 0, 100);
+    }
+    if (next.extras.calibration) {
+      next.extras.calibration.shadow_tint = clampInt(next.extras.calibration.shadow_tint * factor, -100, 100);
+      next.extras.calibration.red_hue = clampInt(next.extras.calibration.red_hue * factor, -100, 100);
+      next.extras.calibration.red_sat = clampInt(next.extras.calibration.red_sat * factor, -100, 100);
+      next.extras.calibration.green_hue = clampInt(next.extras.calibration.green_hue * factor, -100, 100);
+      next.extras.calibration.green_sat = clampInt(next.extras.calibration.green_sat * factor, -100, 100);
+      next.extras.calibration.blue_hue = clampInt(next.extras.calibration.blue_hue * factor, -100, 100);
+      next.extras.calibration.blue_sat = clampInt(next.extras.calibration.blue_sat * factor, -100, 100);
+    }
+  }
+
   return next;
 }

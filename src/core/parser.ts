@@ -1,15 +1,20 @@
 import {
   type BasicSettings,
+  type CalibrationSettings,
   type ColorGradingSettings,
   type ColorWheel,
+  type DetailSettings,
+  type ExtrasSettings,
   type GrainSettings,
   HSL_CHANNEL_NAMES,
   type HslChannel,
   type HslSettings,
+  type LensBlurSettings,
   type MasksHint,
   RECIPE_LIMITS,
   type StyleRecipe,
   type ToneCurvePoint,
+  type VignetteSettings,
   clamp,
   clampInt,
   createNeutralHsl,
@@ -808,6 +813,255 @@ function parseManualExtras(raw: unknown, warnings: string[]): string[] | undefin
   return cleaned.length > 0 ? cleaned : undefined;
 }
 
+function parseStructuredExtras(raw: unknown, warnings: string[]): ExtrasSettings {
+  const extras: ExtrasSettings = {};
+  if (!isRecord(raw)) {
+    return extras;
+  }
+
+  const rawVig = raw['vignette'];
+  if (isRecord(rawVig)) {
+    const amount = parseClampedInt(rawVig, 'amount', 0, -100, 100, 'extras.vignette', warnings);
+    const styleNum = parseClampedInt(rawVig, 'style', 1, 1, 3, 'extras.vignette', warnings);
+    if (amount !== 0) {
+      extras.vignette = {
+        amount,
+        midpoint: parseClampedInt(rawVig, 'midpoint', 50, 0, 100, 'extras.vignette', warnings),
+        feather: parseClampedInt(rawVig, 'feather', 50, 0, 100, 'extras.vignette', warnings),
+        roundness: parseClampedInt(rawVig, 'roundness', 0, -100, 100, 'extras.vignette', warnings),
+        style: (styleNum === 2 ? 2 : styleNum === 3 ? 3 : 1) as 1 | 2 | 3,
+        highlights: parseClampedInt(rawVig, 'highlights', 0, 0, 100, 'extras.vignette', warnings),
+      };
+    }
+  }
+
+  const rawBlur = raw['lens_blur'];
+  if (isRecord(rawBlur)) {
+    const amount = parseClampedInt(rawBlur, 'amount', 0, 0, 100, 'extras.lens_blur', warnings);
+    const enabled =
+      typeof rawBlur['enabled'] === 'boolean' ? rawBlur['enabled'] : amount > 0;
+    if (enabled && amount > 0) {
+      extras.lens_blur = {
+        enabled: true,
+        amount,
+        bokeh_shape: parseClampedInt(rawBlur, 'bokeh_shape', 0, 0, 4, 'extras.lens_blur', warnings),
+        boost: parseClampedInt(rawBlur, 'boost', 50, 0, 100, 'extras.lens_blur', warnings),
+      };
+    }
+  }
+
+  const rawDetail = raw['detail'];
+  if (isRecord(rawDetail)) {
+    const detail: DetailSettings = {
+      sharpness: parseClampedInt(rawDetail, 'sharpness', 0, 0, 150, 'extras.detail', warnings),
+      sharpen_radius: parseClampedFloat(rawDetail, 'sharpen_radius', 1.0, 0.5, 3.0, 1, 'extras.detail', warnings),
+      sharpen_detail: parseClampedInt(rawDetail, 'sharpen_detail', 25, 0, 100, 'extras.detail', warnings),
+      sharpen_masking: parseClampedInt(rawDetail, 'sharpen_masking', 0, 0, 100, 'extras.detail', warnings),
+      noise_luminance: parseClampedInt(rawDetail, 'noise_luminance', 0, 0, 100, 'extras.detail', warnings),
+      noise_color: parseClampedInt(rawDetail, 'noise_color', 0, 0, 100, 'extras.detail', warnings),
+    };
+    if (
+      detail.sharpness > 0 ||
+      detail.noise_luminance > 0 ||
+      detail.noise_color > 0
+    ) {
+      extras.detail = detail;
+    }
+  }
+
+  const rawCal = raw['calibration'];
+  if (isRecord(rawCal)) {
+    const cal: CalibrationSettings = {
+      shadow_tint: parseClampedInt(rawCal, 'shadow_tint', 0, -100, 100, 'extras.calibration', warnings),
+      red_hue: parseClampedInt(rawCal, 'red_hue', 0, -100, 100, 'extras.calibration', warnings),
+      red_sat: parseClampedInt(rawCal, 'red_sat', 0, -100, 100, 'extras.calibration', warnings),
+      green_hue: parseClampedInt(rawCal, 'green_hue', 0, -100, 100, 'extras.calibration', warnings),
+      green_sat: parseClampedInt(rawCal, 'green_sat', 0, -100, 100, 'extras.calibration', warnings),
+      blue_hue: parseClampedInt(rawCal, 'blue_hue', 0, -100, 100, 'extras.calibration', warnings),
+      blue_sat: parseClampedInt(rawCal, 'blue_sat', 0, -100, 100, 'extras.calibration', warnings),
+    };
+    if (Object.values(cal).some((v) => v !== 0)) {
+      extras.calibration = cal;
+    }
+  }
+
+  return extras;
+}
+
+function extractNumberAfter(text: string, pattern: RegExp): number | null {
+  const m = text.match(pattern);
+  if (!m || !m[1]) return null;
+  const val = Number(m[1].replace(',', '.'));
+  return Number.isFinite(val) ? val : null;
+}
+
+function extractExtrasFromManualItems(
+  items: string[] | undefined,
+  existing: ExtrasSettings
+): { extras: ExtrasSettings | undefined; remainingManual: string[] | undefined } {
+  const merged: ExtrasSettings = {
+    ...(existing.vignette ? { vignette: { ...existing.vignette } } : {}),
+    ...(existing.lens_blur ? { lens_blur: { ...existing.lens_blur } } : {}),
+    ...(existing.detail ? { detail: { ...existing.detail } } : {}),
+    ...(existing.calibration ? { calibration: { ...existing.calibration } } : {}),
+  };
+
+  if (!items || items.length === 0) {
+    return {
+      extras: Object.keys(merged).length > 0 ? merged : undefined,
+      remainingManual: undefined,
+    };
+  }
+
+  const remaining: string[] = [];
+
+  for (const item of items) {
+    const lower = item.toLowerCase();
+
+    // 1. Viñeta posterior al recorte -> crs:PostCropVignette*
+    if (/viñet|vinet|vignet/.test(lower)) {
+      const amount =
+        extractNumberAfter(item, /(?:cantidad|amount|viñeta[^:\d+-]*|vignette[^:\d+-]*)[:\s]+([+-]?\d+)/i) ??
+        extractNumberAfter(item, /([+-]\d+)/);
+      if (amount !== null && amount !== 0) {
+        if (!merged.vignette) {
+          const midpoint = extractNumberAfter(item, /(?:punto\s*medio|midpoint|medio)[:\s]+(\d+)/i);
+          const feather = extractNumberAfter(item, /(?:desvanecer|calado|feather|suavidad)[:\s]+(\d+)/i);
+          const roundness = extractNumberAfter(item, /(?:redondez|roundness)[:\s]+([+-]?\d+)/i);
+          const highlights = extractNumberAfter(item, /(?:iluminaciones|altas\s*luces|highlights?)[:\s]+(\d+)/i);
+          const vig: VignetteSettings = {
+            amount: clampInt(amount, -100, 100),
+            midpoint: midpoint !== null ? clampInt(midpoint, 0, 100) : 50,
+            feather: feather !== null ? clampInt(feather, 0, 100) : 50,
+            roundness: roundness !== null ? clampInt(roundness, -100, 100) : 0,
+            style: 1,
+            highlights: highlights !== null ? clampInt(highlights, 0, 100) : 0,
+          };
+          merged.vignette = vig;
+        }
+        continue;
+      }
+    }
+
+    // 2. Desenfoque de lente / Lens Blur -> <crs:LensBlur>
+    if (/desenfoque\s*de\s*lente|lens\s*blur|bokeh/.test(lower)) {
+      const amount =
+        extractNumberAfter(item, /(?:cantidad|amount|blur)[:\s]+(\d+)/i) ??
+        extractNumberAfter(item, /:\s*(\d+)/);
+      if (amount !== null && amount > 0) {
+        if (!merged.lens_blur) {
+          let bokehShape = 0;
+          if (/burbuja|bubble/.test(lower)) bokehShape = 1;
+          else if (/5\s*hojas|5-?blade|pentag/.test(lower)) bokehShape = 2;
+          else if (/anillo|ring|donut/.test(lower)) bokehShape = 3;
+          else if (/ojo\s*de\s*gato|cat[\s-]*eye/.test(lower)) bokehShape = 4;
+
+          const boost = extractNumberAfter(item, /(?:boost|realce|brillo)[:\s]+(\d+)/i);
+          const lb: LensBlurSettings = {
+            enabled: true,
+            amount: clampInt(amount, 0, 100),
+            bokeh_shape: bokehShape,
+            boost: boost !== null ? clampInt(boost, 0, 100) : 50,
+          };
+          merged.lens_blur = lb;
+        }
+        continue;
+      }
+    }
+
+    // 3. Enfoque / Nitidez -> crs:Sharpness, SharpenRadius, SharpenDetail, SharpenEdgeMasking
+    if (/enfoque|nitidez|sharpness|sharpen/.test(lower) && !/filtro|radial|pincel|m[aá]scara\s+en/.test(lower)) {
+      const sharpness =
+        extractNumberAfter(item, /(?:enfoque|nitidez|sharpness|cantidad)[:\s]+(\d+)/i) ??
+        extractNumberAfter(item, /:\s*(\d+)/);
+      if (sharpness !== null) {
+        const radius = extractNumberAfter(item, /(?:radio|radius)[:\s]+(\d+(?:[.,]\d+)?)/i);
+        const detail = extractNumberAfter(item, /(?:detalle|detail)[:\s]+(\d+)/i);
+        const masking = extractNumberAfter(item, /(?:m[aá]scara|enmascarar|masking)[:\s]+(\d+)/i);
+        const prev = merged.detail ?? {
+          sharpness: 0,
+          sharpen_radius: 1.0,
+          sharpen_detail: 25,
+          sharpen_masking: 0,
+          noise_luminance: 0,
+          noise_color: 0,
+        };
+        merged.detail = {
+          ...prev,
+          sharpness: clampInt(sharpness, 0, 150),
+          sharpen_radius: radius !== null ? roundFloat(clamp(radius, 0.5, 3.0), 1) : prev.sharpen_radius,
+          sharpen_detail: detail !== null ? clampInt(detail, 0, 100) : prev.sharpen_detail,
+          sharpen_masking: masking !== null ? clampInt(masking, 0, 100) : prev.sharpen_masking,
+        };
+        continue;
+      }
+    }
+
+    // 4. Reducción de ruido -> crs:LuminanceSmoothing, crs:ColorNoiseReduction
+    if (/reducci[oó]n\s*de\s*ruido|noise\s*reduction|ruido/.test(lower) && !/grano|grain/.test(lower)) {
+      const lum = extractNumberAfter(item, /(?:luminancia|luminance)[:\s]+(\d+)/i);
+      const col = extractNumberAfter(item, /(?:color|croma)[:\s]+(\d+)/i);
+      if (lum !== null || col !== null) {
+        const prev = merged.detail ?? {
+          sharpness: 0,
+          sharpen_radius: 1.0,
+          sharpen_detail: 25,
+          sharpen_masking: 0,
+          noise_luminance: 0,
+          noise_color: 0,
+        };
+        merged.detail = {
+          ...prev,
+          noise_luminance: lum !== null ? clampInt(lum, 0, 100) : prev.noise_luminance,
+          noise_color: col !== null ? clampInt(col, 0, 100) : prev.noise_color,
+        };
+        continue;
+      }
+    }
+
+    remaining.push(item);
+  }
+
+  return {
+    extras: Object.keys(merged).length > 0 ? merged : undefined,
+    remainingManual: remaining.length > 0 ? remaining : undefined,
+  };
+}
+
+const BOKEH_SHAPE_NAMES = ['Circular', 'Burbuja', '5 hojas', 'Anillo', 'Ojo de gato'] as const;
+
+export function describeCompiledExtras(extras: ExtrasSettings | undefined): string[] {
+  if (!extras) return [];
+  const items: string[] = [];
+
+  if (extras.vignette && extras.vignette.amount !== 0) {
+    const v = extras.vignette;
+    const sign = v.amount > 0 ? `+${v.amount}` : `${v.amount}`;
+    items.push(`Viñeta ${sign} (Medio ${v.midpoint} · Desvanecer ${v.feather})`);
+  }
+
+  if (extras.lens_blur && extras.lens_blur.enabled && extras.lens_blur.amount > 0) {
+    const lb = extras.lens_blur;
+    const shape = BOKEH_SHAPE_NAMES[lb.bokeh_shape] ?? 'Circular';
+    items.push(`Desenfoque de lente IA ${lb.amount} (${shape})`);
+  }
+
+  if (extras.detail) {
+    const d = extras.detail;
+    const parts: string[] = [];
+    if (d.sharpness > 0) parts.push(`Enfoque ${d.sharpness} (R ${d.sharpen_radius.toFixed(1)})`);
+    if (d.noise_luminance > 0) parts.push(`Ruido Lum ${d.noise_luminance}`);
+    if (d.noise_color > 0) parts.push(`Ruido Color ${d.noise_color}`);
+    if (parts.length > 0) items.push(parts.join(' · '));
+  }
+
+  if (extras.calibration && Object.values(extras.calibration).some((v) => v !== 0)) {
+    items.push('Calibración de cámara (primarios RGB)');
+  }
+
+  return items;
+}
+
 export function parseGeminiJson(rawText: string): ParseGeminiResult {
   const warnings: string[] = [];
   const trimmed = rawText.replace(INVISIBLE_BOUNDARY_RE, '');
@@ -862,9 +1116,18 @@ export function parseGeminiJson(rawText: string): ParseGeminiResult {
     masks_hint: parseMasksHint(data['masks_hint'], warnings),
   };
 
-  const manualExtras = parseManualExtras(data['manual_extras'], warnings);
-  if (manualExtras !== undefined) {
-    recipe.manual_extras = manualExtras;
+  const structuredExtras = parseStructuredExtras(data['extras'], warnings);
+  const rawManualExtras = parseManualExtras(data['manual_extras'], warnings);
+  const { extras: resolvedExtras, remainingManual } = extractExtrasFromManualItems(
+    rawManualExtras,
+    structuredExtras
+  );
+
+  if (resolvedExtras !== undefined) {
+    recipe.extras = resolvedExtras;
+  }
+  if (remainingManual !== undefined) {
+    recipe.manual_extras = remainingManual;
   }
 
   return { recipe, warnings };

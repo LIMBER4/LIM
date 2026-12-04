@@ -201,6 +201,18 @@ Para cada `{Color}` en `[Red, Orange, Yellow, Green, Aqua, Blue, Purple, Magenta
 </crs:ToneCurvePV2012>
 ```
 
+### 2.8 Extras Nativos Compilables (`extras`)
+Además de `manual_extras` (solo para pasos dependientes de posición como filtros radiales en ojos o recorte), `StyleRecipe.extras` compila directamente en `.xmp` las etiquetas verificadas de Camera Raw:
+- **Viñeta posterior al recorte (`extras.vignette`, si `amount !== 0`):**
+  - `crs:PostCropVignetteAmount` (`-100..100`), `crs:PostCropVignetteMidpoint` (`0..100`), `crs:PostCropVignetteFeather` (`0..100`), `crs:PostCropVignetteRoundness` (`-100..100`), `crs:PostCropVignetteStyle` (`1|2|3`), `crs:PostCropVignetteHighlightContrast` (`0..100`).
+- **Desenfoque de lente IA (`extras.lens_blur`, si `enabled && amount > 0`):**
+  - Bloque hijo `<crs:LensBlur><rdf:Description crs:Version="1" crs:Active="true" crs:BlurAmount="..." crs:FocalRange="0 0 100 100" crs:FocalRangeSource="1" crs:BokehShape="0..4" crs:BokehShapeDetail="0" crs:HighlightsThreshold="50" crs:HighlightsBoost="..." crs:CatEyeAmount="0" crs:CatEyeScale="100" crs:BokehAspect="0" crs:BokehRotation="0" crs:SphericalAberration="0"/></crs:LensBlur>` (`FocalRangeSource="1"` activa detección IA de sujeto en cada foto).
+- **Detalle (`extras.detail`):**
+  - `crs:Sharpness` (`0..150`), `crs:SharpenRadius` (`+0.5..+3.0`), `crs:SharpenDetail` (`0..100`), `crs:SharpenEdgeMasking` (`0..100`), `crs:LuminanceSmoothing` (`0..100`), `crs:ColorNoiseReduction` (`0..100`).
+- **Calibración (`extras.calibration`):**
+  - `crs:ShadowTint`, `crs:RedHue`, `crs:RedSaturation`, `crs:GreenHue`, `crs:GreenSaturation`, `crs:BlueHue`, `crs:BlueSaturation` (`-100..100`).
+- **Compatibilidad retroactiva:** `parseGeminiJson` extrae automáticamente viñeta, desenfoque de lente, enfoque y reducción de ruido si Gemini los entrega como texto dentro de `manual_extras`, dejándolos compilables en `.xmp`.
+
 ---
 
 ## 3. Regla Estricta y Verificada de Máscaras IA (`SUJETO_AI` y `FONDO_AI` invertida)

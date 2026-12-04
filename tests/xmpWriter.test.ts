@@ -190,4 +190,80 @@ describe('xmpWriter (Adobe Lightroom Mobile / ACR PV 15.4)', () => {
     expect(buildXmpFilename('../mi_look.xmp.xml')).toBe('mi_look.xmp');
     expect(buildXmpFilename('   ')).toBe('preset.xmp');
   });
+
+  it('compila extras nativos (Viñeta, Desenfoque de lente IA, Detalle y Calibración) dentro del XML .xmp válido', () => {
+    const recipe = createNeutralRecipe({
+      name: 'Editorial Con Extras',
+      extras: {
+        vignette: {
+          amount: -16,
+          midpoint: 45,
+          feather: 70,
+          roundness: 10,
+          style: 1,
+          highlights: 15,
+        },
+        lens_blur: {
+          enabled: true,
+          amount: 28,
+          bokeh_shape: 0,
+          boost: 55,
+        },
+        detail: {
+          sharpness: 45,
+          sharpen_radius: 1.2,
+          sharpen_detail: 30,
+          sharpen_masking: 60,
+          noise_luminance: 20,
+          noise_color: 25,
+        },
+        calibration: {
+          shadow_tint: -4,
+          red_hue: 6,
+          red_sat: -5,
+          green_hue: 10,
+          green_sat: -8,
+          blue_hue: -12,
+          blue_sat: 8,
+        },
+      },
+    });
+
+    const xmp = generateXmp(recipe);
+    const doc = validateXmpXml(xmp);
+    const desc = doc.getElementsByTagNameNS(RDF_NS, 'Description')[0]!;
+
+    // Viñeta posterior al recorte
+    expect(desc.getAttributeNS(CRS_NS, 'PostCropVignetteAmount')).toBe('-16');
+    expect(desc.getAttributeNS(CRS_NS, 'PostCropVignetteMidpoint')).toBe('45');
+    expect(desc.getAttributeNS(CRS_NS, 'PostCropVignetteFeather')).toBe('70');
+    expect(desc.getAttributeNS(CRS_NS, 'PostCropVignetteRoundness')).toBe('+10');
+    expect(desc.getAttributeNS(CRS_NS, 'PostCropVignetteStyle')).toBe('1');
+    expect(desc.getAttributeNS(CRS_NS, 'PostCropVignetteHighlightContrast')).toBe('15');
+
+    // Detalle (Enfoque y Ruido)
+    expect(desc.getAttributeNS(CRS_NS, 'Sharpness')).toBe('45');
+    expect(desc.getAttributeNS(CRS_NS, 'SharpenRadius')).toBe('+1.2');
+    expect(desc.getAttributeNS(CRS_NS, 'SharpenDetail')).toBe('30');
+    expect(desc.getAttributeNS(CRS_NS, 'SharpenEdgeMasking')).toBe('60');
+    expect(desc.getAttributeNS(CRS_NS, 'LuminanceSmoothing')).toBe('20');
+    expect(desc.getAttributeNS(CRS_NS, 'ColorNoiseReduction')).toBe('25');
+
+    // Calibración de cámara
+    expect(desc.getAttributeNS(CRS_NS, 'ShadowTint')).toBe('-4');
+    expect(desc.getAttributeNS(CRS_NS, 'RedHue')).toBe('+6');
+    expect(desc.getAttributeNS(CRS_NS, 'BlueHue')).toBe('-12');
+    expect(desc.getAttributeNS(CRS_NS, 'BlueSaturation')).toBe('+8');
+
+    // Desenfoque de lente IA (Lens Blur)
+    const lensBlur = doc.getElementsByTagNameNS(CRS_NS, 'LensBlur')[0];
+    expect(lensBlur).toBeDefined();
+    const lbDesc = lensBlur!.getElementsByTagNameNS(RDF_NS, 'Description')[0]!;
+    expect(lbDesc.getAttributeNS(CRS_NS, 'Version')).toBe('1');
+    expect(lbDesc.getAttributeNS(CRS_NS, 'Active')).toBe('true');
+    expect(lbDesc.getAttributeNS(CRS_NS, 'BlurAmount')).toBe('28');
+    expect(lbDesc.getAttributeNS(CRS_NS, 'FocalRangeSource')).toBe('1');
+    expect(lbDesc.getAttributeNS(CRS_NS, 'BokehShape')).toBe('0');
+    expect(lbDesc.getAttributeNS(CRS_NS, 'HighlightsBoost')).toBe('55');
+  });
 });

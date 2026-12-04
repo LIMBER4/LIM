@@ -1,5 +1,5 @@
 import { buildCubeFilename, generateCube } from '../core/cubeWriter';
-import { parseGeminiJson } from '../core/parser';
+import { describeCompiledExtras, parseGeminiJson } from '../core/parser';
 import {
   type PreflightReport,
   analyzeRecipe,
@@ -135,6 +135,7 @@ export function mountApp(root: HTMLElement): void {
   let parseWarnings: string[] = [];
   let parseError: string | null = null;
   let intensityPct = 100;
+  let includeExtrasInXmp = true;
   let checkedExtras = new Set<number>();
 
   // Prompt state
@@ -294,6 +295,25 @@ export function mountApp(root: HTMLElement): void {
                 ></button>
               </div>
 
+              <div id="compiled-extras-block" class="compiled-extras" hidden>
+                <div class="divider"></div>
+                <div class="switch-row">
+                  <div class="switch-copy">
+                    <span class="control-label">Extras en .XMP (Lightroom)</span>
+                    <span class="switch-ev">Se cargan automáticamente al importar el preset</span>
+                  </div>
+                  <button
+                    type="button"
+                    id="extras-toggle"
+                    class="switch-btn"
+                    role="switch"
+                    aria-checked="true"
+                    aria-label="Incluir Viñeta, Desenfoque de lente y Detalle en el archivo XMP"
+                  ></button>
+                </div>
+                <div id="compiled-extras-list" class="meta-row"></div>
+              </div>
+
               <div class="divider"></div>
 
               <div class="export-stack">
@@ -314,9 +334,12 @@ export function mountApp(root: HTMLElement): void {
 
             <div id="manual-extras-panel" class="panel" style="margin-top:14px" hidden>
               <div class="checklist-header">
-                <h2 class="section-heading">Extras manuales en Lightroom</h2>
+                <h2 class="section-heading">Pendientes manuales en Lightroom</h2>
                 <span id="manual-extras-count" class="pill tabular">0/0</span>
               </div>
+              <p class="section-subtext">
+                Ajustes dependientes de la posición del rostro o encuadre que no pueden fijarse en un .XMP universal.
+              </p>
               <div id="manual-extras-list" class="checklist"></div>
             </div>
           </div>
@@ -535,6 +558,9 @@ export function mountApp(root: HTMLElement): void {
   const intensityValue = root.querySelector<HTMLElement>('#intensity-value')!;
   const masksToggle = root.querySelector<HTMLButtonElement>('#masks-toggle')!;
   const masksEvReadout = root.querySelector<HTMLElement>('#masks-ev-readout')!;
+  const compiledExtrasBlock = root.querySelector<HTMLElement>('#compiled-extras-block')!;
+  const extrasToggle = root.querySelector<HTMLButtonElement>('#extras-toggle')!;
+  const compiledExtrasList = root.querySelector<HTMLElement>('#compiled-extras-list')!;
   const btnExportXmp = root.querySelector<HTMLButtonElement>('#btn-export-xmp')!;
   const btnExportCube = root.querySelector<HTMLButtonElement>('#btn-export-cube')!;
   const btnSaveVault = root.querySelector<HTMLButtonElement>('#btn-save-vault')!;
@@ -572,7 +598,11 @@ export function mountApp(root: HTMLElement): void {
   // Helpers
   function getEffectiveRecipe(): StyleRecipe | null {
     if (!workingRecipe) return null;
-    return scaleRecipeIntensity(workingRecipe, intensityPct / 100);
+    const scaled = scaleRecipeIntensity(workingRecipe, intensityPct / 100);
+    if (!includeExtrasInXmp) {
+      delete scaled.extras;
+    }
+    return scaled;
   }
 
   function switchTab(next: TabId): void {
@@ -636,6 +666,25 @@ export function mountApp(root: HTMLElement): void {
       masksEvReadout.textContent = `Sujeto ${fmtSignedEv(effective.masks_hint.subject_exposure)} · Fondo ${fmtSignedEv(effective.masks_hint.background_exposure)}`;
     } else {
       masksEvReadout.textContent = 'Desactivadas · solo ajustes globales en .xmp';
+    }
+
+    const baseExtrasSummaries = describeCompiledExtras(workingRecipe?.extras);
+    if (baseExtrasSummaries.length > 0) {
+      compiledExtrasBlock.hidden = false;
+      extrasToggle.setAttribute('aria-checked', String(includeExtrasInXmp));
+      const activeSummaries = includeExtrasInXmp
+        ? describeCompiledExtras(effective.extras)
+        : [];
+      compiledExtrasList.innerHTML = includeExtrasInXmp
+        ? (activeSummaries.length > 0
+            ? activeSummaries
+                .map((txt) => `<span class="pill pill-ok tabular">${escapeHtml(txt)}</span>`)
+                .join('')
+            : '<span class="pill">Intensidad 0 % · sin extras activos</span>')
+        : '<span class="pill">Desactivados · no se escriben en .xmp</span>';
+    } else {
+      compiledExtrasBlock.hidden = true;
+      compiledExtrasList.innerHTML = '';
     }
 
     renderPreflight(analyzeRecipe(effective));
@@ -720,6 +769,7 @@ export function mountApp(root: HTMLElement): void {
       parseWarnings = result.warnings;
       parseError = null;
       intensityPct = 100;
+      includeExtrasInXmp = true;
       checkedExtras = new Set<number>();
       manualPasteDetails.open = false;
       renderConvertTab();
@@ -738,6 +788,7 @@ export function mountApp(root: HTMLElement): void {
     parseWarnings = [];
     parseError = null;
     intensityPct = 100;
+    includeExtrasInXmp = true;
     checkedExtras = new Set<number>();
     manualJsonInput.value = JSON.stringify(workingRecipe, null, 2);
     manualPasteDetails.open = false;
@@ -875,7 +926,8 @@ export function mountApp(root: HTMLElement): void {
     vaultEmpty.hidden = true;
     vaultList.innerHTML = filtered
       .map((entry) => {
-        const extrasCount = entry.recipe.manual_extras?.length ?? 0;
+        const compiledCount = describeCompiledExtras(entry.recipe.extras).length;
+        const manualCount = entry.recipe.manual_extras?.length ?? 0;
         return `
           <article class="vault-item" data-entry-id="${escapeHtml(entry.id)}">
             <div class="vault-item-head">
@@ -884,7 +936,8 @@ export function mountApp(root: HTMLElement): void {
                 <div class="meta-row">
                   <span class="pill">${escapeHtml(entry.category)}</span>
                   ${entry.recipe.masks_hint.enabled ? '<span class="pill">Máscaras IA</span>' : ''}
-                  ${extrasCount > 0 ? `<span class="pill tabular">${extrasCount} extras</span>` : ''}
+                  ${compiledCount > 0 ? `<span class="pill pill-ok tabular">${compiledCount} en .XMP</span>` : ''}
+                  ${manualCount > 0 ? `<span class="pill tabular">${manualCount} manual</span>` : ''}
                 </div>
               </div>
               <span class="vault-item-date tabular">${escapeHtml(formatDateShort(entry.updatedAt))}</span>
@@ -1003,6 +1056,12 @@ export function mountApp(root: HTMLElement): void {
   masksToggle.addEventListener('click', () => {
     if (!workingRecipe) return;
     workingRecipe.masks_hint.enabled = !workingRecipe.masks_hint.enabled;
+    renderDynamicRecipeControls();
+  });
+
+  extrasToggle.addEventListener('click', () => {
+    if (!workingRecipe) return;
+    includeExtrasInXmp = !includeExtrasInXmp;
     renderDynamicRecipeControls();
   });
 

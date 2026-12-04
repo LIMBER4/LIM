@@ -75,6 +75,48 @@ export interface MasksHint {
   background_clarity: number;
 }
 
+export interface VignetteSettings {
+  amount: number;
+  midpoint: number;
+  feather: number;
+  roundness: number;
+  style: 1 | 2 | 3;
+  highlights: number;
+}
+
+export interface LensBlurSettings {
+  enabled: boolean;
+  amount: number;
+  bokeh_shape: number;
+  boost: number;
+}
+
+export interface DetailSettings {
+  sharpness: number;
+  sharpen_radius: number;
+  sharpen_detail: number;
+  sharpen_masking: number;
+  noise_luminance: number;
+  noise_color: number;
+}
+
+export interface CalibrationSettings {
+  shadow_tint: number;
+  red_hue: number;
+  red_sat: number;
+  green_hue: number;
+  green_sat: number;
+  blue_hue: number;
+  blue_sat: number;
+}
+
+export interface ExtrasSettings {
+  vignette?: VignetteSettings;
+  lens_blur?: LensBlurSettings;
+  detail?: DetailSettings;
+  calibration?: CalibrationSettings;
+}
+
 export interface StyleRecipe {
   name: string;
   category: string;
@@ -86,6 +128,7 @@ export interface StyleRecipe {
   color_grading: ColorGradingSettings;
   grain: GrainSettings;
   masks_hint: MasksHint;
+  extras?: ExtrasSettings;
   manual_extras?: string[];
 }
 
@@ -226,6 +269,16 @@ export function createNeutralRecipe(overrides?: Partial<StyleRecipe>): StyleReci
   });
 }
 
+export function cloneExtras(extras: ExtrasSettings | undefined): ExtrasSettings | undefined {
+  if (!extras) return undefined;
+  const cloned: ExtrasSettings = {};
+  if (extras.vignette) cloned.vignette = { ...extras.vignette };
+  if (extras.lens_blur) cloned.lens_blur = { ...extras.lens_blur };
+  if (extras.detail) cloned.detail = { ...extras.detail };
+  if (extras.calibration) cloned.calibration = { ...extras.calibration };
+  return Object.keys(cloned).length > 0 ? cloned : undefined;
+}
+
 export function cloneRecipe(recipe: StyleRecipe): StyleRecipe {
   const cloned: StyleRecipe = {
     name: recipe.name,
@@ -254,6 +307,10 @@ export function cloneRecipe(recipe: StyleRecipe): StyleRecipe {
     grain: { ...recipe.grain },
     masks_hint: { ...recipe.masks_hint },
   };
+  const extrasCopy = cloneExtras(recipe.extras);
+  if (extrasCopy !== undefined) {
+    cloned.extras = extrasCopy;
+  }
   if (recipe.manual_extras !== undefined) {
     cloned.manual_extras = [...recipe.manual_extras];
   }

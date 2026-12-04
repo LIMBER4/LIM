@@ -75,7 +75,9 @@ Espero que te funcione genial en Lightroom Mobile.
     expect(recipe.hsl.green).toEqual({ hue: 0, sat: 0, lum: 0 });
     expect(recipe.masks_hint.enabled).toBe(true);
     expect(recipe.masks_hint.subject_exposure).toBe(0.15);
-    expect(recipe.manual_extras).toEqual(['Viñeta: -14', 'Desenfoque de lente: 25']);
+    expect(recipe.extras?.vignette?.amount).toBe(-14);
+    expect(recipe.extras?.lens_blur?.amount).toBe(25);
+    expect(recipe.manual_extras).toBeUndefined();
     expect(Array.isArray(warnings)).toBe(true);
   });
 
@@ -181,12 +183,53 @@ Espero que te funcione genial en Lightroom Mobile.
     expect(recipe.masks_hint.subject_texture).toBe(-100);
     expect(recipe.masks_hint.background_exposure).toBe(-2.0);
     expect(recipe.masks_hint.background_clarity).toBe(100);
-    expect(recipe.manual_extras).toEqual(['Viñeta suave -10']);
+    expect(recipe.extras?.vignette?.amount).toBe(-10);
+    expect(recipe.manual_extras).toBeUndefined();
     expect(warnings.length).toBeGreaterThanOrEqual(8);
   });
 
   it('lanza error claro cuando el texto no contiene ningún objeto JSON', () => {
     expect(() => parseGeminiJson('Hola, no hay JSON aquí.')).toThrow(/JSON/i);
     expect(() => parseGeminiJson('   ')).toThrow(/vacío|JSON/i);
+  });
+
+  it('extrae automáticamente viñeta, desenfoque de lente, enfoque y ruido desde manual_extras hacia recipe.extras', () => {
+    const raw = JSON.stringify({
+      name: 'Retrato Con Extras',
+      manual_extras: [
+        'Viñeta posterior al recorte: -14 (Punto medio 45, Desvanecer 70)',
+        'Desenfoque de lente (Lens Blur): Cantidad 28, Bokeh burbuja',
+        'Enfoque: 45, Radio 1.2, Detalle 30, Máscara 60',
+        'Reducción de ruido: Luminancia 20, Color 25',
+        'Filtro radial suave sobre ojos: Exposición +0.15 EV',
+      ],
+    });
+
+    const { recipe } = parseGeminiJson(raw);
+
+    expect(recipe.extras?.vignette).toEqual({
+      amount: -14,
+      midpoint: 45,
+      feather: 70,
+      roundness: 0,
+      style: 1,
+      highlights: 0,
+    });
+    expect(recipe.extras?.lens_blur).toEqual({
+      enabled: true,
+      amount: 28,
+      bokeh_shape: 1,
+      boost: 50,
+    });
+    expect(recipe.extras?.detail).toEqual({
+      sharpness: 45,
+      sharpen_radius: 1.2,
+      sharpen_detail: 30,
+      sharpen_masking: 60,
+      noise_luminance: 20,
+      noise_color: 25,
+    });
+    // Solo el filtro radial dependiente de coordenadas permanece como pendiente manual
+    expect(recipe.manual_extras).toEqual(['Filtro radial suave sobre ojos: Exposición +0.15 EV']);
   });
 });
